@@ -1,0 +1,228 @@
+diff --git a/engines/asylum/detection_tables.h b/engines/asylum/detection_tables.h
+index 16eb7ea..e717be0 100644
+--- a/engines/asylum/detection_tables.h
++++ b/engines/asylum/detection_tables.h
+@@ -95,6 +95,22 @@ static const ADGameDescription gameDescriptions[] = {
+ 		ADGF_DROPPLATFORM,
+ 		GUIO0()
+ 	},
++	{
++		// English Steam version + Japanese fan patch (proof of concept build)
++		"asylum",
++		"Steam",
++		{
++			{"SNTRM.DAT", 0, "7cfcc457c1f579fbf9878ac175d29374", 8930},
++			{"RES.000",   0, NULL, AD_NO_SIZE},
++			{"SCN.006",   0, "3a5b54da08198012dc0614114782d5fb", 2918330},
++			{"MOV000_2_SMK.ogv", 0, NULL, AD_NO_SIZE},
++			AD_LISTEND
++		},
++		Common::JA_JPN,
++		Common::kPlatformWindows,
++		ADGF_DROPPLATFORM,
++		GUIO0()
++	},
+ 	{
+ 		// English CD version (patched) + Chinese Patch
+ 		// Level 2 Lockout Bug patch was applied
+diff --git a/engines/asylum/system/text.cpp b/engines/asylum/system/text.cpp
+index b437527..929bf84 100644
+--- a/engines/asylum/system/text.cpp
++++ b/engines/asylum/system/text.cpp
+@@ -36,7 +36,7 @@
+ 
+ namespace Asylum {
+ 
+-Text::Text(AsylumEngine *engine) : _vm(engine), _fontResource(nullptr), _transTableNum(0), _curFontFlags(0), _chineseFontLoadAttempted(false) {
++Text::Text(AsylumEngine *engine) : _vm(engine), _fontResource(nullptr), _transTableNum(0), _curFontFlags(0), _cjFontLoadAttempted(false) {
+ }
+ 
+ Text::~Text() {
+@@ -60,14 +60,19 @@ ResourceId Text::loadFont(ResourceId resourceId) {
+ 	return previousFont;
+ }
+ 
+-void Text::loadChineseFont() {
+-	if (_chineseFontLoadAttempted)
++Common::CodePage Text::cjCodePage() {
++	return _vm->getLanguage() == Common::Language::JA_JPN ? Common::CodePage::kWindows932 : Common::CodePage::kGBK;
++}
++
++void Text::loadCJFont() {
++	if (_cjFontLoadAttempted)
+ 		return;
+ 
+-	_chineseFontLoadAttempted = true;
++	_cjFontLoadAttempted = true;
+ 
+ #if defined(USE_FREETYPE2)
+-	_chineseFont.reset(Graphics::loadTTFFontFromArchive("NotoSansSC-Regular.otf", 16, Graphics::kTTFSizeModeCharacter, 0, 0, Graphics::kTTFRenderModeLight));
++	const char *fontFile = _vm->getLanguage() == Common::Language::JA_JPN ? "NotoSansJP-Regular.otf" : "NotoSansSC-Regular.otf";
++	_cjFont.reset(Graphics::loadTTFFontFromArchive(fontFile, 16, Graphics::kTTFSizeModeCharacter, 0, 0, Graphics::kTTFRenderModeLight));
+ #endif
+ }
+ 
+@@ -84,20 +89,20 @@ int16 Text::getWidth(char c) {
+        return (int16)(font->surface.w + font->x - _curFontFlags);
+ }
+ 
+-int16 Text::getChineseWidth(const Common::U32String &utext) {
+-	loadChineseFont();
+-	if (!_chineseFont)
++int16 Text::getCJWidth(const Common::U32String &utext) {
++	loadCJFont();
++	if (!_cjFont)
+ 		return 0;
+ 
+-	return _chineseFont->getStringWidth(utext);
++	return _cjFont->getStringWidth(utext);
+ }
+ 
+ int16 Text::getWidth(const char *text) {
+ 	if (!_fontResource)
+ 		error("[Text::getWidth] font resource hasn't been loaded yet!");
+ 
+-	if (_vm->getLanguage() == Common::Language::ZH_CHN) {
+-		return getChineseWidth(Common::U32String(text, Common::CodePage::kGBK));
++	if ((_vm->getLanguage() == Common::Language::ZH_CHN || _vm->getLanguage() == Common::Language::JA_JPN)) {
++		return getCJWidth(Common::U32String(text, cjCodePage()));
+ 	}
+ 
+ 	int16 width = 0;
+@@ -121,8 +126,8 @@ int16 Text::getWidth(const char *text, int16 length) {
+ 	if (length == 0)
+ 		return 0;
+ 
+-	if (_vm->getLanguage() == Common::Language::ZH_CHN) {
+-		return getChineseWidth(Common::U32String(text, length, Common::CodePage::kGBK));
++	if ((_vm->getLanguage() == Common::Language::ZH_CHN || _vm->getLanguage() == Common::Language::JA_JPN)) {
++		return getCJWidth(Common::U32String(text, length, cjCodePage()));
+ 	}
+ 
+ 	int16 width = 0;
+@@ -163,9 +168,9 @@ void Text::drawChar(char character) {
+ 	_position.x += (int16)fontLetter->surface.w + fontLetter->x - _curFontFlags;
+ }
+ 
+-void Text::drawChinese(const Common::U32String &utext) {
+-	loadChineseFont();
+-	if (!_chineseFont)
++void Text::drawCJ(const Common::U32String &utext) {
++	loadCJFont();
++	if (!_cjFont)
+ 		return;
+ 	Graphics::Surface *surf = getScreen()->getSurface();
+ 	uint8 color = 0;
+@@ -193,16 +198,16 @@ void Text::drawChinese(const Common::U32String &utext) {
+ 		break;		
+ 	}
+ 
+-	_chineseFont->drawString(surf, utext, _position.x, _position.y, surf->w - _position.x, color);
+-	_position.x += _chineseFont->getStringWidth(utext);
++	_cjFont->drawString(surf, utext, _position.x, _position.y, surf->w - _position.x, color);
++	_position.x += _cjFont->getStringWidth(utext);
+ }
+ 
+ void Text::draw(const char *text) {
+ 	if (!text)
+ 		return;
+ 
+-	if (_vm->getLanguage() == Common::Language::ZH_CHN) {
+-		drawChinese(Common::U32String(text, Common::CodePage::kGBK));
++	if ((_vm->getLanguage() == Common::Language::ZH_CHN || _vm->getLanguage() == Common::Language::JA_JPN)) {
++		drawCJ(Common::U32String(text, cjCodePage()));
+ 		return;
+ 	}
+ 
+@@ -225,8 +230,8 @@ void Text::draw(const char *text, int16 length) {
+ 	if (!text)
+ 		return;
+ 
+-	if (_vm->getLanguage() == Common::Language::ZH_CHN) {
+-		drawChinese(Common::U32String(text, length, Common::CodePage::kGBK));
++	if ((_vm->getLanguage() == Common::Language::ZH_CHN || _vm->getLanguage() == Common::Language::JA_JPN)) {
++		drawCJ(Common::U32String(text, length, cjCodePage()));
+ 		return;
+ 	}
+ 
+@@ -266,22 +271,22 @@ int16 Text::draw(int16 a1, int16 a2, TextCentering centering, const Common::Poin
+ 		return 0;
+ 
+ 	// TODO: Make non-Chinese into Graphics::Font as well.
+-	if (_vm->getLanguage() == Common::Language::ZH_CHN) {
++	if ((_vm->getLanguage() == Common::Language::ZH_CHN || _vm->getLanguage() == Common::Language::JA_JPN)) {
+ 		Common::Array<Common::U32String> lines;
+ 		Common::Point coords = point;
+ 		int16 printed = 0;
+ 
+-		loadChineseFont();
+-		if (!_chineseFont)
++		loadCJFont();
++		if (!_cjFont)
+ 			return 0;
+ 		char *buf = scumm_strdup(text);
+ 		for (char *ptr = buf; *ptr; ptr++)
+ 			if (*ptr == 1 || *ptr == 2) // Start of heading (SOH) or start of text (STX)
+ 				*ptr = '\n';
+-		Common::U32String utext(buf, Common::CodePage::kGBK);
++		Common::U32String utext(buf, cjCodePage());
+ 		free(buf);
+ 
+-		_chineseFont->wordWrapText(utext, width, lines);
++		_cjFont->wordWrapText(utext, width, lines);
+ 
+ 		for (int index = a1; index <= (a1 + a2) && index < (int)lines.size(); index++) {
+ 			switch (centering) {
+@@ -290,13 +295,13 @@ int16 Text::draw(int16 a1, int16 a2, TextCentering centering, const Common::Poin
+ 				break;
+ 
+ 			case kTextCenter:
+-				setPosition(coords + Common::Point((width - getChineseWidth(lines[index])) / 2, 0));
+-				drawChinese(lines[index]);
++				setPosition(coords + Common::Point((width - getCJWidth(lines[index])) / 2, 0));
++				drawCJ(lines[index]);
+ 				break;
+ 
+ 			case kTextNormal:
+ 				setPosition(coords);
+-				drawChinese(lines[index]);
++				drawCJ(lines[index]);
+ 				break;
+ 			}
+ 
+diff --git a/engines/asylum/system/text.h b/engines/asylum/system/text.h
+index 6df8699..15cbe55 100644
+--- a/engines/asylum/system/text.h
++++ b/engines/asylum/system/text.h
+@@ -62,7 +62,7 @@ public:
+ 	void draw(const char *text, ResourceId fontResourceId, int16 y);
+ 	void draw(const char *text, int16 length);
+ 	int16 draw(TextCentering centering, const Common::Point &point, int16 spacing, int16 width, const char *text);
+-	void drawChinese(const Common::U32String &utext);
++	void drawCJ(const Common::U32String &utext);
+ 	int16 draw(int16 a1, int16 a2, TextCentering centering, const Common::Point &point, int16 spacing, int16 width, const char *text);
+ 
+ 	void drawCentered(const Common::Point &point, int16 width, const char *text);
+@@ -75,8 +75,9 @@ private:
+ 	int16  getWidth(char c);
+ 	void drawChar(char character);
+ 
+-	int16 getChineseWidth(const Common::U32String &utext);
+-	void loadChineseFont();
++	int16 getCJWidth(const Common::U32String &utext);
++	void loadCJFont();
++	Common::CodePage cjCodePage();
+ 
+ 	AsylumEngine *_vm;
+ 
+@@ -87,8 +88,8 @@ private:
+ 	Common::Point _position;
+ 	uint8 _curFontFlags;
+ 
+-	Common::ScopedPtr<Graphics::Font> _chineseFont;
+-	bool _chineseFontLoadAttempted;
++	Common::ScopedPtr<Graphics::Font> _cjFont;
++	bool _cjFontLoadAttempted;
+ };
+ 
+ } // end of namespace Asylum
